@@ -1,0 +1,207 @@
+name: Build Smart Voice Recorder v1.0
+on: [workflow_dispatch, push]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Create Recorder Project
+        run: |
+          mkdir -p app/src/main/java/com/ingarsir/recorder app/src/main/res/xml
+          cat << 'EOF' > settings.gradle.kts
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = "SmartVoiceRecorder"; include(":app")
+          EOF
+          cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          EOF
+          cat << 'EOF' > build.gradle.kts
+          plugins { id("com.android.application") version "8.5.2" apply false; id("org.jetbrains.kotlin.android") version "1.9.24" apply false }
+          EOF
+          cat << 'EOF' > app/build.gradle.kts
+          plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+          android {
+            namespace = "com.ingarsir.recorder"; compileSdk = 34
+            defaultConfig { applicationId = "com.ingarsir.recorder"; minSdk = 24; targetSdk = 34; versionCode = 1; versionName = "1.0" }
+            compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+            kotlinOptions { jvmTarget = "17" }
+          }
+          dependencies { implementation("androidx.core:core-ktx:1.13.1"); implementation("androidx.appcompat:appcompat:1.7.0") }
+          EOF
+          cat << 'EOF' > app/src/main/res/xml/fp_paths.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths><files-path name="rec" path="recordings/" /></paths>
+          EOF
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.RECORD_AUDIO" />
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+            <uses-permission android:name="android.permission.WAKE_LOCK" />
+            <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+            <application android:allowBackup="true" android:label="Smart Voice Recorder" android:supportsRtl="true" android:theme="@style/Theme.AppCompat.Light.DarkActionBar">
+              <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
+              <service android:name=".PlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+              <provider android:name="androidx.core.content.FileProvider" android:authorities="com.ingarsir.recorder.fp" android:exported="false" android:grantUriPermissions="true">
+                <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/fp_paths" />
+              </provider>
+            </application>
+          </manifest>
+          EOF
+          cat << 'EOF' > app/src/main/java/com/ingarsir/recorder/AudioEngine.kt
+          package com.ingarsir.recorder
+          import android.content.Context; import android.media.*; import java.io.*; import java.nio.*; import kotlin.math.abs
+          object AudioEngine {
+            private var mr: MediaRecorder? = null; var recording = false
+            fun startRecord(ctx: Context, out: File, noiseClean: Boolean): Boolean {
+              return try {
+                Thread.sleep(650)
+                mr = MediaRecorder().apply {
+                  setAudioSource(if (noiseClean) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.MIC)
+                  setOutputFormat(MediaRecorder.OutputFormat.MPEG_4); setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                  setAudioSamplingRate(44100); setAudioEncodingBitRate(96000); setOutputFile(out.absolutePath)
+                  prepare(); start()
+                }; recording = true; true
+              } catch (_: Exception) { recording = false; false }
+            }
+            fun stopRecord() { recording = false; try { mr?.stop(); mr?.release() } catch (_: Exception) {}; mr = null }
+            fun applyEffect(src: File, dst: File, mode: Int): Boolean {
+              val ext = MediaExtractor(); var dec: MediaCodec? = null; var enc: MediaCodec? = null; var mux: MediaMuxer? = null
+              try {
+                ext.setDataSource(src.absolutePath); val fmt = ext.getTrackFormat(0); ext.selectTrack(0)
+                val sr = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE); val ch = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                dec = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!).apply { configure(fmt, null, null, 0); start() }
+                val pcmOut = ByteArrayOutputStream(); val info = MediaCodec.BufferInfo(); var eof = false
+                while (true) {
+                  if (!eof) { val ii = dec.dequeueInputBuffer(5000); if (ii >= 0) { val n = ext.readSampleData(dec.getInputBuffer(ii)!!, 0); if (n < 0) { dec.queueInputBuffer(ii, 0, 0, 0, 4); eof = true } else { dec.queueInputBuffer(ii, 0, n, ext.sampleTime, 0); ext.advance() } } }
+                  val oi = dec.dequeueOutputBuffer(info, 5000); if (oi >= 0) { if (info.size > 0) { val b = ByteArray(info.size); dec.getOutputBuffer(oi)!!.apply { position(info.offset); get(b) }; pcmOut.write(b) }; dec.releaseOutputBuffer(oi, false); if (info.flags and 4 != 0) break }
+                }
+                val raw = pcmOut.toByteArray(); val samples = ShortArray(raw.size / 2); ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples)
+                val f = FloatArray(samples.size) { samples[it].toFloat() }
+                if (mode == 1) { var pi = 0f; var po = 0f; for (i in f.indices) { val hp = 0.985f * (po + f[i] - pi); pi = f[i]; po = hp; f[i] = if (abs(hp) < 240f) hp * 0.08f else hp } }
+                else if (mode == 2) { val d1 = (sr * 0.043).toInt(); val d2 = (sr * 0.079).toInt(); for (i in f.indices) { var r = f[i]; if (i >= d1) r += f[i-d1]*0.32f; if (i >= d2) r += f[i-d2]*0.20f; f[i] = r } }
+                var peak = 1f; for (v in f) if (abs(v) > peak) peak = abs(v); val gain = minOf(3.0f, 28000f / peak)
+                for (i in samples.indices) samples[i] = (f[i] * gain).coerceIn(-32767f, 32767f).toInt().toShort()
+                val outB = ByteArray(samples.size * 2); ByteBuffer.wrap(outB).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(samples)
+                val ef = MediaFormat.createAudioFormat("audio/mp4a-latm", sr, ch).apply { setInteger(MediaFormat.KEY_AAC_PROFILE, 2); setInteger(MediaFormat.KEY_BIT_RATE, 96000) }
+                enc = MediaCodec.createEncoderByType("audio/mp4a-latm").apply { configure(ef, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE); start() }
+                mux = MediaMuxer(dst.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4); var pos = 0; var pts = 0L; var ti = -1; var ms = false; var done = false
+                while (!done) {
+                  if (pos <= outB.size) { val ii = enc.dequeueInputBuffer(5000); if (ii >= 0) { if (pos >= outB.size) { enc.queueInputBuffer(ii, 0, 0, pts, 4); pos++ } else { val ib = enc.getInputBuffer(ii)!!; val len = minOf(ib.remaining(), outB.size - pos); ib.put(outB, pos, len); enc.queueInputBuffer(ii, 0, len, pts, 0); pos += len; pts += (len / (2 * ch)) * 1000000L / sr } } }
+                  var oi = enc.dequeueOutputBuffer(info, 5000)
+                  while (oi >= 0) { if (info.flags and 2 != 0) info.size = 0; if (info.size > 0) { val ob = enc.getOutputBuffer(oi)!!; if (!ms) { ti = mux.addTrack(enc.outputFormat); mux.start(); ms = true }; ob.position(info.offset); ob.limit(info.offset + info.size); mux.writeSampleData(ti, ob, info) }; enc.releaseOutputBuffer(oi, false); if (info.flags and 4 != 0) { done = true; break }; oi = enc.dequeueOutputBuffer(info, 0) }
+                }
+                return true
+              } catch (_: Exception) { return false } finally { try { ext.release(); dec?.stop(); dec?.release(); enc?.stop(); enc?.release(); mux?.stop(); mux?.release() } catch (_: Exception) {} }
+            }
+          }
+          EOF
+          cat << 'EOF' > app/src/main/java/com/ingarsir/recorder/PlaybackService.kt
+          package com.ingarsir.recorder
+          import android.app.*; import android.content.Intent; import android.media.MediaPlayer; import android.os.*; import java.io.File
+          class PlaybackService : Service() {
+            companion object { var files = listOf<File>(); var idx = 0; var player: MediaPlayer? = null; var onUpdate: (() -> Unit)? = null }
+            override fun onBind(i: Intent?): IBinder? = null
+            override fun onCreate() { super.onCreate(); if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("rec_play", "Audio Playback", NotificationManager.IMPORTANCE_LOW)) }
+            override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+              when (intent?.action) {
+                "PLAY" -> playAt(intent.getIntExtra("idx", idx))
+                "TOGGLE" -> { player?.let { if (it.isPlaying) it.pause() else it.start() }; showNotif(); onUpdate?.invoke() }
+                "REW" -> { player?.let { it.seekTo(maxOf(0, it.currentPosition - 5000)) }; onUpdate?.invoke() }
+                "FWD" -> { player?.let { it.seekTo(minOf(it.duration, it.currentPosition + 5000)) }; onUpdate?.invoke() }
+                "PREV" -> if (files.isNotEmpty()) playAt((idx - 1 + files.size) % files.size)
+                "NEXT" -> if (files.isNotEmpty()) playAt((idx + 1) % files.size)
+                "STOP" -> { player?.stop(); player?.release(); player = null; stopForeground(true); stopSelf(); onUpdate?.invoke() }
+              }
+              return START_NOT_STICKY
+            }
+            private fun playAt(i: Int) {
+              if (i !in files.indices) return; idx = i
+              try {
+                player?.release()
+                player = MediaPlayer().apply { setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK); setDataSource(files[idx].absolutePath); prepare(); start(); setOnCompletionListener { if (files.size > 1) playAt((idx + 1) % files.size) else { showNotif(); onUpdate?.invoke() } } }
+                showNotif(); onUpdate?.invoke()
+              } catch (_: Exception) {}
+            }
+            private fun showNotif() {
+              val pi = { a: String, rc: Int -> PendingIntent.getService(this, rc, Intent(this, PlaybackService::class.java).setAction(a), PendingIntent.FLAG_IMMUTABLE) }
+              val title = files.getOrNull(idx)?.nameWithoutExtension ?: "Smart Recorder"
+              val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "rec_play") else Notification.Builder(this)
+              startForeground(1, b.setContentTitle(title).setContentText(if (player?.isPlaying == true) "Playing (Screen-Off Ready)" else "Paused").setSmallIcon(android.R.drawable.ic_btn_speak_now).addAction(android.R.drawable.ic_media_rew, "-5s", pi("REW", 1)).addAction(android.R.drawable.ic_media_pause, "Play/Pause", pi("TOGGLE", 2)).addAction(android.R.drawable.ic_media_ff, "+5s", pi("FWD", 3)).build())
+            }
+            override fun onDestroy() { player?.release(); player = null; super.onDestroy() }
+          }
+          EOF
+          cat << 'EOF' > app/src/main/java/com/ingarsir/recorder/MainActivity.kt
+          package com.ingarsir.recorder
+          import android.Manifest; import android.content.Intent; import android.content.pm.PackageManager; import android.os.*
+          import android.widget.*; import androidx.appcompat.app.AppCompatActivity; import androidx.core.app.ActivityCompat; import androidx.core.content.FileProvider
+          import java.io.File; import java.text.SimpleDateFormat; import java.util.*
+          class MainActivity : AppCompatActivity() {
+            private lateinit var recDir: File; private lateinit var statusTv: TextView; private lateinit var listLay: LinearLayout; private var curFile: File? = null
+            override fun onCreate(b: Bundle?) {
+              super.onCreate(b); recDir = File(filesDir, "recordings").apply { mkdirs() }
+              val perms = mutableListOf(Manifest.permission.RECORD_AUDIO); if (Build.VERSION.SDK_INT >= 33) perms.add(Manifest.permission.POST_NOTIFICATIONS)
+              if (perms.any { ActivityCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }) ActivityCompat.requestPermissions(this, perms.toTypedArray(), 1)
+              val lay = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40,40,40,40) }
+              lay.addView(TextView(this).apply { text = "Smart Voice Recorder v1.0"; textSize = 22f })
+              statusTv = TextView(this).apply { text = "Ready to Record"; setPadding(0,12,0,12) }; lay.addView(statusTv)
+              val ncChk = CheckBox(this).apply { text = "Noise Reduction while recording"; isChecked = true }; lay.addView(ncChk)
+              lateinit var recBtn: Button
+              recBtn = Button(this).apply { text = "Start Recording"; setOnClickListener {
+                if (!AudioEngine.recording) {
+                  val name = "Rec_${SimpleDateFormat("ddMM_HHmmss", Locale.US).format(Date())}.m4a"
+                  curFile = File(recDir, name); if (AudioEngine.startRecord(this@MainActivity, curFile!!, ncChk.isChecked)) { text = "Stop Recording"; statusTv.text = "Recording..." } else statusTv.text = "Allow Mic Permission"
+                } else { AudioEngine.stopRecord(); text = "Start Recording"; statusTv.text = "Saved!"; refreshList() }
+              } }; lay.addView(recBtn)
+              lay.addView(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL
+                addView(Button(this@MainActivity).apply { text = "Prev"; setOnClickListener { sendAct("PREV") } })
+                addView(Button(this@MainActivity).apply { text = "-5s"; setOnClickListener { sendAct("REW") } })
+                addView(Button(this@MainActivity).apply { text = "Play/Pause"; setOnClickListener { sendAct("TOGGLE") } })
+                addView(Button(this@MainActivity).apply { text = "+5s"; setOnClickListener { sendAct("FWD") } })
+                addView(Button(this@MainActivity).apply { text = "Next"; setOnClickListener { sendAct("NEXT") } })
+              })
+              lay.addView(Button(this).apply { text = "Exit App Completely"; setOnClickListener { AudioEngine.stopRecord(); sendAct("STOP"); finishAffinity() } })
+              lay.addView(TextView(this).apply { text = "Saved Recordings:"; textSize = 18f; setPadding(0,20,0,8) })
+              listLay = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; lay.addView(listLay)
+              setContentView(ScrollView(this).apply { addView(lay) })
+              PlaybackService.onUpdate = { runOnUiThread { val p = PlaybackService.player; val fn = PlaybackService.files.getOrNull(PlaybackService.idx)?.name ?: ""; statusTv.text = if (p?.isPlaying == true) "Playing: $fn" else "Ready" } }
+              refreshList()
+            }
+            private fun sendAct(a: String) { val i = Intent(this, PlaybackService::class.java).setAction(a); if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i) }
+            private fun refreshList() {
+              val files = recDir.listFiles()?.filter { it.extension == "m4a" }?.sortedByDescending { it.lastModified() } ?: emptyList()
+              PlaybackService.files = files; listLay.removeAllViews()
+              files.forEachIndexed { idx, f ->
+                listLay.addView(TextView(this).apply { text = "${f.name} (${f.length()/1024} KB)"; setPadding(0,12,0,4) })
+                listLay.addView(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL
+                  addView(Button(this@MainActivity).apply { text = "Play"; setOnClickListener { val i = Intent(this@MainActivity, PlaybackService::class.java).setAction("PLAY").putExtra("idx", idx); if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i) } })
+                  addView(Button(this@MainActivity).apply { text = "Clean"; setOnClickListener { statusTv.text = "Cleaning..."; Thread { val out = File(recDir, "${f.nameWithoutExtension}_clean.m4a"); val ok = AudioEngine.applyEffect(f, out, 1); runOnUiThread { statusTv.text = if (ok) "Cleaned!" else "Failed"; refreshList() } }.start() } })
+                  addView(Button(this@MainActivity).apply { text = "Studio"; setOnClickListener { statusTv.text = "Studio..."; Thread { val out = File(recDir, "${f.nameWithoutExtension}_studio.m4a"); val ok = AudioEngine.applyEffect(f, out, 2); runOnUiThread { statusTv.text = if (ok) "Studio Ready!" else "Failed"; refreshList() } }.start() } })
+                  addView(Button(this@MainActivity).apply { text = "Share"; setOnClickListener { val u = FileProvider.getUriForFile(this@MainActivity, "com.ingarsir.recorder.fp", f); startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("audio/*").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share")) } })
+                  addView(Button(this@MainActivity).apply { text = "Del"; setOnClickListener { f.delete(); refreshList() } })
+                })
+              }
+            }
+          }
+          EOF
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
+      - name: Publish APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0
+          name: Smart Voice Recorder v1.0
+          files: app/build/outputs/apk/debug/app-debug.apk
+          
