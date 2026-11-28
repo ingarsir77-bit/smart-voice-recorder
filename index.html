@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Voice Recorder Pro</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    input[type="range"] { accent-color: #2563eb; height: 28px; }
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 3px solid #2563eb;
+      outline-offset: 2px;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen p-3 sm:p-5">
+  <main class="max-w-xl mx-auto bg-white rounded-2xl shadow-md border border-slate-200 p-4 sm:p-5 space-y-4">
+    <header class="flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
+      <div>
+        <h1 class="text-xl font-bold text-slate-900">Smart Voice Recorder</h1>
+        <p id="statusText" aria-live="polite" class="text-sm font-medium text-blue-700 mt-0.5">Ready</p>
+      </div>
+      <div id="recTimer" class="text-lg font-mono font-bold text-slate-700 bg-slate-100 px-3 py-1 rounded-lg">00:00</div>
+    </header>
+
+    <section aria-label="Selected Track" class="bg-slate-50 rounded-xl p-3 border border-slate-200 space-y-2">
+      <div class="flex items-center justify-between gap-2 text-sm">
+        <span id="trackName" class="font-semibold text-slate-800 truncate">Track: None</span>
+        <span id="playTime" class="font-mono text-slate-600 shrink-0">00:00 / 00:00</span>
+      </div>
+      <input id="seekBar" type="range" min="0" max="100" value="0" aria-label="Playback position" class="w-full cursor-pointer" />
+      <div class="w-full bg-slate-200 rounded-full h-2 overflow-hidden" aria-hidden="true">
+        <div id="micMeter" class="bg-emerald-500 h-2 w-0 transition-all duration-75"></div>
+      </div>
+    </section>
+
+    <section aria-label="Recording Controls" class="grid grid-cols-2 gap-2">
+      <button id="recBtn" type="button" class="py-3 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-base shadow-sm">Record</button>
+      <button id="pauseRecBtn" type="button" disabled class="py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-base shadow-sm">Pause Rec</button>
+    </section>
+
+    <section aria-label="Playback Controls" class="space-y-2">
+      <div class="grid grid-cols-3 gap-2">
+        <button id="prevBtn" type="button" class="py-2.5 px-2 rounded-xl bg-slate-200 hover:bg-slate-300 font-semibold text-sm">Previous</button>
+        <button id="playBtn" type="button" class="py-2.5 px-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">Play</button>
+        <button id="nextBtn" type="button" class="py-2.5 px-2 rounded-xl bg-slate-200 hover:bg-slate-300 font-semibold text-sm">Next</button>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <button id="rewBtn" type="button" class="py-2.5 px-2 rounded-xl bg-slate-200 hover:bg-slate-300 font-semibold text-sm">Rewind -5s</button>
+        <button id="fwdBtn" type="button" class="py-2.5 px-2 rounded-xl bg-slate-200 hover:bg-slate-300 font-semibold text-sm">Forward +5s</button>
+        <button id="speedBtn" type="button" class="py-2.5 px-2 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold text-sm">Speed: 1.0x</button>
+      </div>
+    </section>
+
+    <section aria-label="Live Audio Effects" class="bg-slate-50 rounded-xl p-3 border border-slate-200 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-sm font-bold text-slate-800 uppercase tracking-wide">Live Sound Effects</h2>
+        <button id="noiseBtn" type="button" class="py-1.5 px-3 rounded-lg bg-slate-200 text-slate-800 font-bold text-xs">Noise Clean: OFF</button>
+      </div>
+
+      <div class="grid grid-cols-4 gap-1.5" role="group" aria-label="Equalizer Presets">
+        <button type="button" data-preset="normal" class="preset-btn py-2 px-1 rounded-lg bg-blue-600 text-white font-semibold text-xs">Normal</button>
+        <button type="button" data-preset="warm" class="preset-btn py-2 px-1 rounded-lg bg-slate-200 text-slate-800 font-semibold text-xs">Warm</button>
+        <button type="button" data-preset="studio" class="preset-btn py-2 px-1 rounded-lg bg-slate-200 text-slate-800 font-semibold text-xs">Studio</button>
+        <button type="button" data-preset="podcast" class="preset-btn py-2 px-1 rounded-lg bg-slate-200 text-slate-800 font-semibold text-xs">Podcast</button>
+      </div>
+
+      <div class="space-y-2 text-sm">
+        <div>
+          <div class="flex justify-between font-medium"><span>Bass Boost</span><span id="bassVal">0 dB</span></div>
+          <input id="bassSlider" type="range" min="-6" max="12" step="1" value="0" aria-label="Bass Boost" class="w-full" />
+        </div>
+        <div>
+          <div class="flex justify-between font-medium"><span>Vocal Clarity</span><span id="midVal">0 dB</span></div>
+          <input id="midSlider" type="range" min="-6" max="10" step="1" value="0" aria-label="Vocal Clarity" class="w-full" />
+        </div>
+        <div>
+          <div class="flex justify-between font-medium"><span>Treble Softness</span><span id="trebleVal">0 dB</span></div>
+          <input id="trebleSlider" type="range" min="-10" max="6" step="1" value="0" aria-label="Treble Softness" class="w-full" />
+        </div>
+      </div>
+
+      <div class="pt-1 border-t border-slate-200 space-y-2 text-sm">
+        <div class="flex items-center justify-between gap-2">
+          <label for="echoMode" class="font-bold text-slate-800">Echo Mode</label>
+          <select id="echoMode" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-sm">
+            <option value="off">Echo: OFF</option>
+            <option value="single">Single Echo</option>
+            <option value="double">Double Echo</option>
+            <option value="triple">Triple Echo</option>
+            <option value="hall">Concert Hall</option>
+          </select>
+        </div>
+        <div>
+          <div class="flex justify-between font-medium"><span>Echo Level</span><span id="echoVal">25%</span></div>
+          <input id="echoSlider" type="range" min="0" max="65" step="5" value="25" aria-label="Echo Level" class="w-full" />
+        </div>
+      </div>
+    </section>
+
+    <section aria-label="File Actions" class="grid grid-cols-2 gap-2">
+      <button id="downloadBtn" type="button" class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm">Download WAV</button>
+      <button id="deleteBtn" type="button" class="py-2.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm">Delete</button>
+    </section>
+
+    <div id="confirmBox" class="hidden bg-rose-50 border border-rose-200 rounded-xl p-3 flex items-center justify-between gap-2">
+      <span id="confirmMsg" class="text-sm font-semibold text-rose-900">Delete this recording?</span>
+      <div class="flex gap-2 shrink-0">
+        <button id="confirmYes" type="button" class="py-1.5 px-3 rounded-lg bg-rose-600 text-white font-bold text-xs">Yes, Delete</button>
+        <button id="confirmNo" type="button" class="py-1.5 px-3 rounded-lg bg-slate-200 text-slate-800 font-bold text-xs">Cancel</button>
+      </div>
+    </div>
+
+    <section aria-label="Recordings List">
+      <button id="toggleListBtn" type="button" aria-expanded="false" class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-sm">My Recordings (Show)</button>
+      <div id="recordingsList" class="hidden mt-2 space-y-1.5 max-h-60 overflow-y-auto"></div>
+    </section>
+  </main>
+
+  <script>
+    const DB_NAME = 'SmartRecorderDB', STORE = 'recs';
+    let db = null, recordings = [], currentIdx = 0;
+    let mediaRecorder = null, recChunks = [], recStream = null, recState = 'idle', recSeconds = 0, recTimerId = null, meterAnimId = null;
+    let audioCtx = null, currentBuffer = null, srcNode = null, isPlaying = false, startOffset = 0, playStartTime = 0, uiTimerId = null;
+    let noiseCleanOn = false, speed = 1.0, activePreset = 'normal';
+    const speeds = [1.0, 1.25, 1.5, 2.0, 0.75];
+
+    const $ = id => document.getElementById(id);
+    const setStatus = msg => { $('statusText').textContent = msg; };
+    const fmtTime = s => {
+      s = Math.max(0, Math.floor(s || 0));
+      return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+    };
+
+    function openDB() {
+      return new Promise((res, rej) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = e => e.target.result.createObjectStore(STORE, { keyPath: 'id' });
+        req.onsuccess = e => { db = e.target.result; res(db); };
+        req.onerror = () => rej(req.error);
+      });
+    }
+
+    function loadAll() {
+      return new Promise(res => {
+        if (!db) return res([]);
+        const tx = db.transaction(STORE, 'readonly').objectStore(STORE).getAll();
+        tx.onsuccess = () => {
+          recordings = (tx.result || []).sort((a, b) => b.created - a.created);
+          res(recordings);
+        };
+        tx.onerror = () => res([]);
+      });
+    }
+
+    function saveRec(rec) {
+      return new Promise(res => {
+        if (!db) return res();
+        const tx = db.transaction(STORE, 'readwrite');
+        tx.objectStore(STORE).put(rec);
+        tx.oncomplete = () => res();
+      });
+    }
+
+    function removeRec(id) {
+      return new Promise(res => {
+        if (!db) return res();
+        const tx = db.transaction(STORE, 'readwrite');
+        tx.objectStore(STORE).delete(id);
+        tx.oncomplete = () => res();
+      });
+    }
+
+    function ensureAudioCtx() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    }
+
+    function buildFxGraph(ctx, source) {
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = noiseCleanOn ? 120 : 20;
+
+      const comp = ctx.createDynamicsCompressor();
+      if (noiseCleanOn) {
+        comp.threshold.value = -26;
+        comp.ratio.value = 3.5;
+        comp.attack.value = 0.005;
+        comp.release.value = 0.15;
+      } else {
+        comp.threshold.value = 0;
+        comp.ratio.value = 1;
+      }
+
+      const bass = ctx.createBiquadFilter();
+      bass.type = 'lowshelf';
+      bass.frequency.value = 180;
+      bass.gain.value = Number($('bassSlider').value);
+
+      const mid = ctx.createBiquadFilter();
+      mid.type = 'peaking';
+      mid.frequency.value = 2500;
+      mid.Q.value = 1.0;
+      mid.gain.value = Number($('midSlider').value);
+
+      const treble = ctx.createBiquadFilter();
+      treble.type = 'highshelf';
+      treble.frequency.value = 6000;
+      treble.gain.value = Number($('trebleSlider').value);
+
+      const master = ctx.createGain();
+      master.gain.value = 1.0;
+
+      source.connect(hp);
+      hp.connect(comp);
+      comp.connect(bass);
+      bass.connect(mid);
+      mid.connect(treble);
+      treble.connect(master);
+
+      const mode = $('echoMode').value;
+      const wetLevel = Number($('echoSlider').value) / 100;
+      const dryGain = ctx.createGain();
+      dryGain.gain.value = 1.0;
+      master.connect(dryGain);
+      dryGain.connect(ctx.destination);
+
+      const wetNodes = [];
+      if (mode !== 'off' && wetLevel > 0) {
+        const taps = mode === 'single' ? [0.22]
+          : mode === 'double' ? [0.20, 0.40]
+          : mode === 'triple' ? [0.18, 0.36, 0.54]
+          : [0.12, 0.24, 0.38, 0.55];
+        const damp = ctx.createBiquadFilter();
+        damp.type = 'lowpass';
+        damp.frequency.value = 3200;
+        damp.connect(ctx.destination);
+        taps.forEach((sec, idx) => {
+          const d = ctx.createDelay(2.0);
+          d.delayTime.value = sec;
+          const g = ctx.createGain();
+          g.gain.value = wetLevel * Math.pow(0.65, idx);
+          master.connect(d);
+          d.connect(g);
+          g.connect(damp);
+          wetNodes.push(d, g);
+        });
+        if (mode === 'hall') {
+          const fbDelay = ctx.createDelay(2.0);
+          fbDelay.delayTime.value = 0.28;
+          const fbGain = ctx.createGain();
+          fbGain.gain.value = Math.min(0.38, wetLevel * 0.6);
+          master.connect(fbDelay);
+          fbDelay.connect(fbGain);
+          fbGain.connect(fbDelay);
+          fbDelay.connect(damp);
+          wetNodes.push(fbDelay, fbGain);
+        }
+      }
+      return { hp, comp, bass, mid, treble, dryGain, wetNodes };
+    }
+
+    let liveNodes = null;
+    function refreshLiveFx() {
+      $('bassVal').textContent = `${$('bassSlider').value} dB`;
+      $('midVal').textContent = `${$('midSlider').value} dB`;
+      $('trebleVal').textContent = `${$('trebleSlider').value} dB`;
+      $('echoVal').textContent = `${$('echoSlider').value}%`;
+      $('noiseBtn').textContent = noiseCleanOn ? 'Noise Clean: ON' : 'Noise Clean: OFF';
+      $('noiseBtn').className = noiseCleanOn
+        ? 'py-1.5 px-3 rounded-lg bg-blue-600 text-white font-bold text-xs'
+        : 'py-1.5 px-3 rounded-lg bg-slate-200 text-slate-800 font-bold text-xs';
+      if (isPlaying) {
+        const pos = getCurrentPos();
+        stopPlayback(false);
+        startOffset = pos;
+        startPlayback();
+      }
+    }
+
+    function getCurrentPos() {
+      if (!currentBuffer) return 0;
+      if (!isPlaying || !audioCtx) return startOffset;
+      return Math.min(currentBuffer.duration, startOffset + (audioCtx.currentTime - playStartTime) * speed);
+    }
+
+    async function loadTrack(idx, autoPlay = false) {
+      stopPlayback(true);
+      currentBuffer = null;
+      startOffset = 0;
+      if (!recordings.length) {
+        $('trackName').textContent = 'Track: None';
+        $('playTime').textContent = '00:00 / 00:00';
+        $('seekBar').value = 0;
+        return;
+      }
+      currentIdx = Math.max(0, Math.min(idx, recordings.length - 1));
+      const rec = recordings[currentIdx];
+      $('trackName').textContent = rec.name;
+      setStatus('Loading audio...');
+      try {
+        const ctx = ensureAudioCtx();
+        const arr = await rec.blob.arrayBuffer();
+        currentBuffer = await ctx.decodeAudioData(arr);
+        $('playTime').textContent = `00:00 / ${fmtTime(currentBuffer.duration)}`;
+        $('seekBar').max = Math.max(1, Math.floor(currentBuffer.duration));
+        $('seekBar').value = 0;
+        setStatus('Ready');
+        if (autoPlay) startPlayback();
+      } catch (e) {
+        setStatus('Could not decode audio');
+      }
+      renderList();
+    }
+
+    function startPlayback() {
+      if (!currentBuffer) {
+        if (recordings.length) loadTrack(currentIdx, true);
+        return;
+      }
+      const ctx = ensureAudioCtx();
+      if (srcNode) { try { srcNode.stop(); srcNode.disconnect(); } catch (_) {} }
+      srcNode = ctx.createBufferSource();
+      srcNode.buffer = currentBuffer;
+      srcNode.playbackRate.value = speed;
+      liveNodes = buildFxGraph(ctx, srcNode);
+      const offset = Math.max(0, Math.min(startOffset, currentBuffer.duration - 0.05));
+      playStartTime = ctx.currentTime;
+      isPlaying = true;
+      $('playBtn').textContent = 'Pause';
+      setStatus('Playing');
+      srcNode.onended = () => {
+        if (!isPlaying) return;
+        const pos = getCurrentPos();
+        if (pos >= currentBuffer.duration - 0.15) {
+          isPlaying = false;
+          startOffset = 0;
+          $('playBtn').textContent = 'Play';
+          $('seekBar').value = 0;
+          $('playTime').textContent = `00:00 / ${fmtTime(currentBuffer.duration)}`;
+          setStatus('Finished');
+          clearInterval(uiTimerId);
+        }
+      };
+      srcNode.start(0, offset);
+      clearInterval(uiTimerId);
+      uiTimerId = setInterval(() => {
+        if (!isPlaying || !currentBuffer) return;
+        const p = getCurrentPos();
+        $('seekBar').value = Math.floor(p);
+        $('playTime').textContent = `${fmtTime(p)} / ${fmtTime(currentBuffer.duration)}`;
+      }, 250);
+    }
+
+    function stopPlayback(resetOffset) {
+      if (isPlaying && !resetOffset) startOffset = getCurrentPos();
+      if (resetOffset) startOffset = 0;
+      isPlaying = false;
+      clearInterval(uiTimerId);
+      if (srcNode) { try { srcNode.onended = null; srcNode.stop(); srcNode.disconnect(); } catch (_) {} srcNode = null; }
+      $('playBtn').textContent = 'Play';
+    }
+
+    function togglePlay() {
+      if (!recordings.length) { setStatus('No recordings yet'); return; }
+      if (!currentBuffer) { loadTrack(currentIdx, true); return; }
+      if (isPlaying) { stopPlayback(false); setStatus('Paused'); }
+      else startPlayback();
+    }
+
+    function seekBy(delta) {
+      if (!currentBuffer) return;
+      const was = isPlaying;
+      const next = Math.max(0, Math.min(currentBuffer.duration - 0.1, getCurrentPos() + delta));
+      stopPlayback(false);
+      startOffset = next;
+      $('seekBar').value = Math.floor(next);
+      $('playTime').textContent = `${fmtTime(next)} / ${fmtTime(currentBuffer.duration)}`;
+      if (was) startPlayback();
+    }
+
+    async function toggleRecord() {
+      if (recState === 'idle') {
+        if (isPlaying) stopPlayback(false);
+        setStatus('Starting microphone...');
+        try {
+          recStream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+          });
+          recState = 'waiting';
+          $('recBtn').textContent = 'Stop';
+          $('recBtn').className = 'py-3 px-4 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-base shadow-sm';
+          setTimeout(() => {
+            if (recState !== 'waiting') return;
+            recChunks = [];
+            const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+            mediaRecorder = new MediaRecorder(recStream, { mimeType: mime, audioBitsPerSecond: 128000 });
+            mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recChunks.push(e.data); };
+            mediaRecorder.onstop = async () => {
+              const blob = new Blob(recChunks, { type: mime });
+              const d = new Date();
+              const pad = n => String(n).padStart(2, '0');
+              const name = `Rec_${pad(d.getDate())}${pad(d.getMonth()+1)}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+              await saveRec({ id: Date.now(), name, created: Date.now(), blob });
+              await loadAll();
+              await loadTrack(0, false);
+              setStatus(`Saved: ${name}`);
+            };
+            mediaRecorder.start(250);
+            recState = 'recording';
+            recSeconds = 0;
+            $('recTimer').textContent = '00:00';
+            $('pauseRecBtn').disabled = false;
+            setStatus('Recording');
+            recTimerId = setInterval(() => {
+              if (recState === 'recording') { recSeconds++; $('recTimer').textContent = fmtTime(recSeconds); }
+            }, 1000);
+            startMeter(recStream);
+          }, 600);
+        } catch (err) {
+          recState = 'idle';
+          $('recBtn').textContent = 'Record';
+          setStatus('Microphone permission denied or unavailable');
+        }
+      } else {
+        recState = 'idle';
+        clearInterval(recTimerId);
+        cancelAnimationFrame(meterAnimId);
+        $('micMeter').style.width = '0%';
+        if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+        if (recStream) { recStream.getTracks().forEach(t => t.stop()); recStream = null; }
+        $('recBtn').textContent = 'Record';
+        $('recBtn').className = 'py-3 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-base shadow-sm';
+        $('pauseRecBtn').disabled = true;
+        $('pauseRecBtn').textContent = 'Pause Rec';
+      }
+    }
+
+    function startMeter(stream) {
+      try {
+        const ctx = ensureAudioCtx();
+        const src = ctx.createMediaStreamSource(stream);
+        const an = ctx.createAnalyser();
+        an.fftSize = 256;
+        src.connect(an);
+        const data = new Uint8Array(an.frequencyBinCount);
+        const loop = () => {
+          if (recState !== 'recording') return;
+          an.getByteTimeDomainData(data);
+          let peak = 0;
+          for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i] - 128));
+          $('micMeter').style.width = Math.min(100, Math.round((peak / 64) * 100)) + '%';
+          meterAnimId = requestAnimationFrame(loop);
+        };
+        loop();
+      } catch (_) {}
+    }
+
+    function togglePauseRec() {
+      if (!mediaRecorder) return;
+      if (recState === 'recording') {
+        mediaRecorder.pause();
+        recState = 'paused';
+        $('pauseRecBtn').textContent = 'Resume Rec';
+        setStatus('Recording Paused');
+      } else if (recState === 'paused') {
+        mediaRecorder.resume();
+        recState = 'recording';
+        $('pauseRecBtn').textContent = 'Pause Rec';
+        setStatus('Recording');
+      }
+    }
+
+    function applyPreset(name) {
+      activePreset = name;
+      const map = {
+        normal: { b: 0, m: 0, t: 0, n: false },
+        warm:   { b: 6, m: 2, t: -4, n: true },
+        studio: { b: 4, m: 5, t: -2, n: true },
+        podcast:{ b: 5, m: 6, t: -3, n: true }
+      };
+      const p = map[name] || map.normal;
+      $('bassSlider').value = p.b;
+      $('midSlider').value = p.m;
+      $('trebleSlider').value = p.t;
+      noiseCleanOn = p.n;
+      document.querySelectorAll('.preset-btn').forEach(b => {
+        const on = b.dataset.preset === name;
+        b.className = on
+          ? 'preset-btn py-2 px-1 rounded-lg bg-blue-600 text-white font-semibold text-xs'
+          : 'preset-btn py-2 px-1 rounded-lg bg-slate-200 text-slate-800 font-semibold text-xs';
+      });
+      refreshLiveFx();
+    }
+
+    async function downloadWav() {
+      if (!currentBuffer || !recordings.length) { setStatus('Select a recording first'); return; }
+      setStatus('Preparing WAV download...');
+      try {
+        const off = new OfflineAudioContext(currentBuffer.numberOfChannels, currentBuffer.length, currentBuffer.sampleRate);
+        const s = off.createBufferSource();
+        s.buffer = currentBuffer;
+        buildFxGraph(off, s);
+        s.start(0);
+        const rendered = await off.startRendering();
+        const wavBlob = audioBufferToWav(rendered);
+        const url = URL.createObjectURL(wavBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${recordings[currentIdx].name}.wav`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setStatus('Downloaded WAV');
+      } catch (e) {
+        setStatus('Download failed');
+      }
+    }
+
+    function audioBufferToWav(buffer) {
+      const numCh = buffer.numberOfChannels, len = buffer.length * numCh * 2 + 44;
+      const ab = new ArrayBuffer(len), view = new DataView(ab);
+      let pos = 0;
+      const wStr = s => { for (let i = 0; i < s.length; i++) view.setUint8(pos++, s.charCodeAt(i)); };
+      wStr('RIFF'); view.setUint32(pos, len - 8, true); pos += 4;
+      wStr('WAVEfmt '); view.setUint32(pos, 16, true); pos += 4;
+      view.setUint16(pos, 1, true); pos += 2;
+      view.setUint16(pos, numCh, true); pos += 2;
+      view.setUint32(pos, buffer.sampleRate, true); pos += 4;
+      view.setUint32(pos, buffer.sampleRate * numCh * 2, true); pos += 4;
+      view.setUint16(pos, numCh * 2, true); pos += 2;
+      view.setUint16(pos, 16, true); pos += 2;
+      wStr('data'); view.setUint32(pos, len - 44, true); pos += 4;
+      const chs = Array.from({ length: numCh }, (_, i) => buffer.getChannelData(i));
+      for (let i = 0; i < buffer.length; i++) {
+        for (let c = 0; c < numCh; c++) {
+          const v = Math.max(-1, Math.min(1, chs[c][i]));
+          view.setInt16(pos, v < 0 ? v * 0x8000 : v * 0x7FFF, true);
+          pos += 2;
+        }
+      }
+      return new Blob([ab], { type: 'audio/wav' });
+    }
+
+    function renderList() {
+      const box = $('recordingsList');
+      box.innerHTML = '';
+      if (!recordings.length) {
+        box.innerHTML = '<p class="text-sm text-slate-500 text-center py-2">No recordings yet</p>';
+        return;
+      }
+      recordings.forEach((r, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        const sel = i === currentIdx;
+        b.className = sel
+          ? 'w-full text-left py-2.5 px-3 rounded-lg bg-blue-50 border border-blue-400 text-blue-900 font-bold text-sm'
+          : 'w-full text-left py-2.5 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-medium text-sm';
+        b.textContent = `${i + 1}. ${r.name} (${Math.max(1, Math.round(r.blob.size / 1024))} KB)`;
+        b.addEventListener('click', () => loadTrack(i, true));
+        box.appendChild(b);
+      });
+    }
+
+    $('recBtn').addEventListener('click', toggleRecord);
+    $('pauseRecBtn').addEventListener('click', togglePauseRec);
+    $('playBtn').addEventListener('click', togglePlay);
+    $('prevBtn').addEventListener('click', () => { if (recordings.length) loadTrack((currentIdx - 1 + recordings.length) % recordings.length, true); });
+    $('nextBtn').addEventListener('click', () => { if (recordings.length) loadTrack((currentIdx + 1) % recordings.length, true); });
+    $('rewBtn').addEventListener('click', () => seekBy(-5));
+    $('fwdBtn').addEventListener('click', () => seekBy(5));
+    $('speedBtn').addEventListener('click', () => {
+      speed = speeds[(speeds.indexOf(speed) + 1) % speeds.length];
+      $('speedBtn').textContent = `Speed: ${speed}x`;
+      if (srcNode && isPlaying) {
+        const pos = getCurrentPos();
+        stopPlayback(false);
+        startOffset = pos;
+        startPlayback();
+      }
+    });
+    $('seekBar').addEventListener('change', e => {
+      if (!currentBuffer) return;
+      const was = isPlaying;
+      stopPlayback(false);
+      startOffset = Number(e.target.value);
+      if (was) startPlayback();
+    });
+    $('noiseBtn').addEventListener('click', () => { noiseCleanOn = !noiseCleanOn; refreshLiveFx(); });
+    document.querySelectorAll('.preset-btn').forEach(b => b.addEventListener('click', () => applyPreset(b.dataset.preset)));
+    ['bassSlider', 'midSlider', 'trebleSlider', 'echoSlider'].forEach(id => $(id).addEventListener('change', refreshLiveFx));
+    $('echoMode').addEventListener('change', refreshLiveFx);
+    $('downloadBtn').addEventListener('click', downloadWav);
+    $('deleteBtn').addEventListener('click', () => {
+      if (!recordings.length) { setStatus('Nothing to delete'); return; }
+      $('confirmMsg').textContent = `Delete ${recordings[currentIdx].name}?`;
+      $('confirmBox').classList.remove('hidden');
+    });
+    $('confirmNo').addEventListener('click', () => $('confirmBox').classList.add('hidden'));
+    $('confirmYes').addEventListener('click', async () => {
+      $('confirmBox').classList.add('hidden');
+      const rec = recordings[currentIdx];
+      if (!rec) return;
+      stopPlayback(true);
+      await removeRec(rec.id);
+      await loadAll();
+      await loadTrack(Math.min(currentIdx, Math.max(0, recordings.length - 1)), false);
+      setStatus(`Deleted ${rec.name}`);
+    });
+    $('toggleListBtn').addEventListener('click', () => {
+      const hidden = $('recordingsList').classList.toggle('hidden');
+      $('toggleListBtn').textContent = hidden ? 'My Recordings (Show)' : 'My Recordings (Hide)';
+      $('toggleListBtn').setAttribute('aria-expanded', String(!hidden));
+    });
+
+    (async () => {
+      try { await openDB(); await loadAll(); await loadTrack(0, false); } catch (_) { setStatus('Ready'); }
+    })();
+  </script>
+</body>
+</html>
