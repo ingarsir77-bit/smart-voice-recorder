@@ -1,0 +1,53 @@
+name: Build Smart Voice Recorder v2.0
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: Setup Gradle
+        run: |
+          wget -q https://services.gradle.org/distributions/gradle-8.7-bin.zip
+          unzip -q gradle-8.7-bin.zip
+          echo "$PWD/gradle-8.7/bin" >> $GITHUB_PATH
+      - name: Create Config
+        run: |
+          mkdir -p app/src/main/java/com/smart/recorder app/src/main/res/xml
+          printf 'rootProject.name="SmartRecorder"\ninclude(":app")\n' > settings.gradle
+          printf 'plugins{\nid "com.android.application" version "8.5.0" apply false\nid "org.jetbrains.kotlin.android" version "1.9.24" apply false\n}\n' > build.gradle
+          printf 'android.useAndroidX=true\n' > gradle.properties
+          printf 'plugins{id "com.android.application";id "org.jetbrains.kotlin.android"}\nandroid{namespace "com.smart.recorder";compileSdk 34;defaultConfig{applicationId "com.smart.recorder";minSdk 26;targetSdk 34;versionCode 3;versionName "2.0"}\ncompileOptions{sourceCompatibility JavaVersion.VERSION_17;targetCompatibility JavaVersion.VERSION_17}\nkotlinOptions{jvmTarget="17"}}\ndependencies{implementation "androidx.core:core-ktx:1.13.1"}\n' > app/build.gradle
+          printf '<paths><files-path name="rec" path="Recordings/"/></paths>\n' > app/src/main/res/xml/paths.xml
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+          <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+          <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+          <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+          <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+          <uses-permission android:name="android.permission.WAKE_LOCK"/>
+          <application android:label="Smart Voice Recorder" android:theme="@android:style/Theme.Material.Light">
+          <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
+          <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+          </activity>
+          <service android:name=".PlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
+          <provider android:name="androidx.core.content.FileProvider" android:authorities="com.smart.recorder.fp" android:exported="false" android:grantUriPermissions="true">
+          <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/paths"/>
+          </provider></application></manifest>
+          EOF
+          base64 -d app/src/main/code.b64 | gunzip > app/src/main/java/com/smart/recorder/MainActivity.kt
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
+      - name: Publish APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0
+          name: Smart Voice Recorder v2.0
+          files: app/build/outputs/apk/debug/app-debug.apk
+          
